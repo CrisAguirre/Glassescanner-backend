@@ -252,7 +252,11 @@ def metrics_from_landmarks(lm, img_w, img_h):
 
 
 def try_mediapipe_landmarks(img_bgr):
-    """Retorna dict de métricas o None si no hay MediaPipe/rostro."""
+    """Retorna dict de métricas o None si no hay MediaPipe/rostro.
+
+    Soporta tanto MediaPipe Tasks API (FaceLandmarker) cuando el modelo .task
+    está disponible, como mp.solutions.face_mesh para compatibilidad probada.
+    """
     try:
         import mediapipe as mp
     except ImportError:
@@ -267,16 +271,47 @@ def try_mediapipe_landmarks(img_bgr):
             rgb = np.ascontiguousarray(rgb)
     except Exception:
         return None
-    with mp.solutions.face_mesh.FaceMesh(
-        static_image_mode=True,
-        max_num_faces=1,
-        refine_landmarks=True,
-        min_detection_confidence=0.5,
-    ) as fm:
-        res = fm.process(rgb)
-    if not res.multi_face_landmarks:
-        return None
-    lm = res.multi_face_landmarks[0].landmark
+
     h, w = img_bgr.shape[:2]
 
-    return metrics_from_landmarks(lm, w, h)
+    # 1. MediaPipe Tasks API si el archivo .task está presente
+    task_model = os.path.join(
+        os.path.dirname(__file__), "..", "models", "face_landmarker.task"
+    )
+    if os.path.exists(task_model):
+        try:
+            from mediapipe.tasks import python as mp_python
+            from mediapipe.tasks.python import vision
+
+            base_options = mp_python.BaseOptions(model_asset_path=task_model)
+            options = vision.FaceLandmarkerOptions(
+                base_options=base_options,
+                running_mode=vision.RunningMode.IMAGE,
+                num_faces=1,
+                min_face_detection_confidence=0.5,
+            )
+            mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+            with vision.FaceLandmarker.create_from_options(options) as landmarker:
+                result = landmarker.detect(mp_image)
+            if result.face_landmarks:
+                return metrics_from_landmarks(result.face_landmarks[0], w, h)
+            return None
+        except Exception:
+            logger.debug("Tasks API no pudo procesar; usando FaceMesh", exc_info=True)
+
+    # 2. MediaPipe Solutions FaceMesh
+    try:
+        with mp.solutions.face_mesh.FaceMesh(
+            static_image_mode=True,
+            max_num_faces=1,
+            refine_landmarks=True,
+            min_detection_confidence=0.5,
+        ) as fm:
+            res = fm.process(rgb)
+        if not res.multi_face_landmarks:
+            return None
+        lm = res.multi_face_landmarks[0].landmark
+        return metrics_from_landmarks(lm, w, h)
+    except Exception:
+        logger.warning("Error al procesar FaceMesh", exc_info=True)
+        return None

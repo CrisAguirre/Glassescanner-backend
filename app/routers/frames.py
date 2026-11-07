@@ -97,10 +97,27 @@ async def delete_frame(fid: str):
 async def recommend(req: RecommendRequest):
     pool = await _db_frames(req.optica_id) or _mem_frames(req.optica_id)
     targets = [f for f in pool if not req.frame_ids or f.id in req.frame_ids]
+    by_id = {f.id: f for f in targets}
     recs = [score_frame(req.metrics, f) for f in targets]
-    # Orden estable: score desc, id asc. Evita que el top-1 dependa del orden
-    # del catálogo cuando hay empates.
-    return sorted(recs, key=lambda r: (-r.score, r.frame_id))
+
+    # Criterio de desempate fino ante puntuaciones idénticas:
+    # 1. Mayor score primero (-r.score)
+    # 2. Menor desviación geométrica acumulada (proporción ancho, centrado PD y puente)
+    # 3. ID alfabético estable
+    temp = getattr(req.metrics, "temporal_est", 138.0) or 138.0
+    ipd = getattr(req.metrics, "ipd_mm_est", 63.0) or 63.0
+    nose = getattr(req.metrics, "nose_bridge_mm_est", 18.0) or 18.0
+
+    def sort_key(r: Recommendation):
+        f = by_id.get(r.frame_id)
+        if not f:
+            return (-r.score, 999.0, r.frame_id)
+        dev_prop = abs(f.ancho_total_mm - temp)
+        dev_pd = abs((f.A_mm + f.D_mm) - ipd)
+        dev_bridge = abs(f.D_mm - nose)
+        return (-r.score, round(dev_prop + dev_pd + dev_bridge, 2), r.frame_id)
+
+    return sorted(recs, key=sort_key)
 
 
 @router.post("/frames/seed", dependencies=[Depends(require_admin)])
