@@ -1,6 +1,7 @@
 """Geometría facial S2.
 - Funciones puras (testeables sin MediaPipe): simetría, ratios, clasificación.
-- Clasificación: ML (joblib) como primario, reglas como fallback.
+- Clasificación: reglas antropométricas como primario; ML (joblib) opt-in y
+  validado contra 7 arquetipos antes de usarse (apagado por defecto).
 - Detección: MediaPipe FaceMesh si está instalado (Render: Python 3.11 sí),
   si no OpenCV Haar como fallback (dev local en Python 3.14 sin wheel de MediaPipe).
 Índices MediaPipe FaceMesh (468): ojos 33/133/263/362, nariz 1/168, mentón 152,
@@ -13,9 +14,64 @@ import os
 
 logger = logging.getLogger(__name__)
 
-# ── ML classifier (loaded once at module level) ──
+# ── ML classifier (OPT-IN, desactivado por defecto) ──
+# El modelo `face_classifier.joblib` se entrenó con 26 casos proxy (no
+# validados por óptico) y su LOO fue 13–23 %. En producción clasificaba
+# prácticamente todo como "cuadrado"/"diamante" (falla los 7 arquetipos de
+# referencia), así que NO se usa salvo que se active explícitamente con
+# FACE_SHAPE_ML=1 y su probabilidad supere la confianza mínima. La fuente
+# primaria es `classify_face()` (reglas antropométricas) y, en última
+# instancia, la corrección manual del óptico en /scanner.
+_ML_ENABLED = os.getenv("FACE_SHAPE_ML", "").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+    "on",
+}
+_ML_MIN_CONFIDENCE = 0.60
 _ML_MODEL = None
 _ML_FEATURES = ["largo_ancho", "frente_pomulo", "mandibula_frente", "symmetry_index"]
+
+# Arquetipos de referencia para validar CUALQUIER modelo antes de usarlo.
+# (largo, ancho, frente, pómulo, mandíbula) -> forma esperada. Un modelo que no
+# acierta las 7 no puede ser primario; el proxy actual falla los 7.
+_ML_REFERENCE_CASES = {
+    "oblongo": (190, 125, 120, 125, 115),
+    "redondo": (140, 135, 130, 135, 110),
+    "cuadrado": (142, 138, 134, 138, 130),
+    "triangular": (170, 130, 100, 128, 120),
+    "corazon": (165, 130, 135, 128, 98),
+    "diamante": (170, 140, 105, 140, 105),
+    "oval": (175, 132, 112, 132, 118),
+}
+
+
+def _ml_reference_ok(model):
+    """True solo si el modelo acierta los 7 arquetipos de referencia.
+
+    Evita activar en producción un modelo proxy que no generaliza. Se evalúa
+    una sola vez al cargar (o al forzar FACE_SHAPE_ML=1).
+    """
+    try:
+        import numpy as np
+
+        filas = []
+        esperadas = []
+        for forma, (largo, ancho, frente, pomulo, mandibula) in _ML_REFERENCE_CASES.items():
+            filas.append(
+                [
+                    largo / max(ancho, 1e-6),
+                    frente / max(pomulo, 1e-6),
+                    mandibula / max(frente, 1e-6),
+                    85.0,
+                ]
+            )
+            esperadas.append(forma)
+        predichas = [str(p) for p in model.predict(np.array(filas))]
+        return predichas == esperadas
+    except Exception as e:
+        logger.warning("ML reference check failed: %s", e)
+        return False
 
 
 def _load_ml_model():
@@ -29,6 +85,11 @@ def _load_ml_model():
         import joblib
 
         model = joblib.load(model_path)
+        if not _ml_reference_ok(model):
+            logger.warning(
+                "ML face classifier rejected: no supera los 7 arquetipos de referencia"
+            )
+            return None
         logger.info("ML face classifier loaded from %s", model_path)
         return model
     except Exception as e:
@@ -37,7 +98,7 @@ def _load_ml_model():
 
 
 try:
-    _ML_MODEL = _load_ml_model()
+    _ML_MODEL = _load_ml_model() if _ML_ENABLED else None
 except Exception:
     _ML_MODEL = None
 
@@ -105,29 +166,54 @@ def classify_face(largo, ancho, frente, pomulo, mandibula):
     return "oval"
 
 
-def classify_face_ml(largo_ancho, frente_pomulo, mandibula_frente, symmetry_index, fallback="oval"):
-    """Clasificación facial con modelo ML (scikit-learn).
+def classify_face_ml(
+    largo_ancho,
+    frente_pomulo,
+    mandibula_frente,
+    symmetry_index,
+    fallback="oval",
+    enabled=None,
+    min_confidence=None,
+):
+    """Clasificación facial con modelo ML (scikit-learn), OPT-IN.
 
-    Usa el pipeline cargado al iniciar el módulo (_ML_MODEL). Si el modelo no
-    está disponible o falla, retorna `fallback` (clasificación por reglas).
+    El modelo NO se usa por defecto: `_ML_ENABLED` solo es verdadero con
+    `FACE_SHAPE_ML=1`. Aun activado, se descarta su predicción si la
+    probabilidad máxima es menor que `min_confidence` (0.60 por defecto) o si
+    devuelve una etiqueta fuera del contrato de 7 formas. En esos casos se
+    respeta `fallback` (clasificación por reglas).
 
     Args:
         largo_ancho: ratio largo / ancho facial
         frente_pomulo: ratio frente / pómulo
         mandibula_frente: ratio mandíbula / frente
         symmetry_index: índice de simetría (0-100)
-        fallback: forma a retornar si el modelo ML no está disponible
+        fallback: forma a retornar si el modelo no es fiable
+        enabled: fuerza el uso del modelo (tests); None respeta el entorno
+        min_confidence: umbral de probabilidad para aceptar la predicción
     """
-    if _ML_MODEL is None:
+    active = _ML_ENABLED if enabled is None else bool(enabled)
+    threshold = _ML_MIN_CONFIDENCE if min_confidence is None else float(min_confidence)
+    if not active or _ML_MODEL is None:
         return fallback
     try:
         import numpy as np
 
         X = np.array([[largo_ancho, frente_pomulo, mandibula_frente, symmetry_index]])
-        prediction = _ML_MODEL.predict(X)[0]
-        # Asegurar que la predicción es un string válido
         valid = {"oval", "redondo", "cuadrado", "corazon", "diamante", "oblongo", "triangular"}
-        return str(prediction) if str(prediction) in valid else fallback
+
+        # Si el pipeline expone probabilidades, exigimos confianza mínima.
+        if hasattr(_ML_MODEL, "predict_proba"):
+            proba = _ML_MODEL.predict_proba(X)[0]
+            best = int(np.argmax(proba))
+            confidence = float(proba[best])
+            if confidence < threshold:
+                return fallback
+            prediction = str(_ML_MODEL.classes_[best])
+        else:
+            prediction = str(_ML_MODEL.predict(X)[0])
+
+        return prediction if prediction in valid else fallback
     except Exception as e:
         logger.warning("ML classify_face failed, using rules fallback: %s", e)
         return fallback
@@ -206,7 +292,8 @@ def metrics_from_landmarks(lm, img_w, img_h):
     man = _dist(P(172), P(397)) if len(lm) > 397 else pom * 0.85
     shape = classify_face(largo, W, frente, pom, man)
 
-    # Intentar ML si el modelo está disponible (override reglas)
+    # ML solo si se activa explícitamente (FACE_SHAPE_ML=1). Por defecto la
+    # clasificación por reglas es la fuente primaria y determinista.
     shape = classify_face_ml(
         largo / max(W, 1e-6),
         frente / max(pom, 1e-6),

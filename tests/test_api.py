@@ -99,9 +99,9 @@ def test_metrics_aspect_invariant():
     a = metrics_from_landmarks(lm_a, 200, 300)
     b = metrics_from_landmarks(lm_b, 400, 300)
     assert a == b
-    # With ML classifier the shape may differ from the old rules-based "oblongo";
-    # the critical invariant is that both aspect ratios yield the SAME shape.
-    assert a["face_shape"] == b["face_shape"]
+    # El ML está desactivado por defecto: la regla debe dar el arquetipo
+    # alargado sin depender de qué tan ancha sea la imagen.
+    assert a["face_shape"] == "oblongo"
     assert a["face_shape"] in (
         "oval",
         "redondo",
