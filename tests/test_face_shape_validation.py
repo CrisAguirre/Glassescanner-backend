@@ -17,7 +17,6 @@ import pytest
 
 from app.face import geometry
 
-
 # (largo, ancho, frente, pómulo, mandíbula) de referencia.
 # Los mismos valores que usa tests/test_api.py::test_geometry_pure.
 CASOS = {
