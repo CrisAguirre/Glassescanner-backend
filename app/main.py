@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from .config import WEAK_ADMIN_KEYS, settings
-from .routers import analyze, feedback, frames
+from .routers import analyze, auth, feedback, frames
 
 logger = logging.getLogger("glassescanner")
 
@@ -86,6 +86,10 @@ def validate_admin_key():
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     validate_admin_key()
+    try:
+        await auth.ensure_admin_user()
+    except Exception:
+        logger.warning("No se pudo preparar el usuario admin", exc_info=True)
     yield
 
 
@@ -111,5 +115,6 @@ def health():
 
 
 app.include_router(analyze.router)
+app.include_router(auth.router)
 app.include_router(frames.router)
 app.include_router(feedback.router)

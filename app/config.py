@@ -24,6 +24,11 @@ class Settings(BaseSettings):
     MONGODB_DB: str = "glassescanner"
     # Sin valor por defecto: las mutaciones quedan bloqueadas hasta configurarla.
     ADMIN_KEY: str = ""
+    # Login único solicitado para el piloto. Se puede sobreescribir con
+    # AUTH_ADMIN_PASSWORD en Render; la contraseña se guarda hasheada en Mongo.
+    AUTH_ADMIN_USER: str = "admin"
+    AUTH_ADMIN_PASSWORD: str = "gpv26*"
+    AUTH_TOKEN_TTL_HOURS: int = Field(default=12, ge=1, le=168)
 
     @property
     def cors_origin_list(self) -> list[str]:

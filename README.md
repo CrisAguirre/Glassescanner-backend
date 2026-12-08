@@ -11,6 +11,9 @@ uvicorn app.main:app --reload --port 8000
 - `GET /health` → estado.
 - `POST /analyze` (multipart `photo: jpg/png/webp ≤5MB`) → métricas + forma de rostro.
 - `GET /frames` → catálogo (seed 64). `POST /recommend` → veredictos.
+- `POST /auth/login` → token opaco para `admin`; `GET /auth/me` y
+  `POST /auth/logout`. El usuario se guarda hasheado (PBKDF2-SHA256) en Mongo
+  y la sesión dura 12 h.
 
 ## Env
 Copia `.env.example` a `.env` (no se versiona):
@@ -21,6 +24,9 @@ MAX_PHOTO_MB=5
 RATE_LIMIT_PER_MINUTE=60
 STORE_PHOTOS=false
 ADMIN_KEY=<clave larga y aleatoria de al menos 16 caracteres>
+AUTH_ADMIN_USER=admin
+AUTH_ADMIN_PASSWORD=<cambiar en producción; por defecto gpv26*>
+AUTH_TOKEN_TTL_HOURS=12
 ```
 `ADMIN_KEY` protege las mutaciones del catálogo con `X-Admin-Key`. Si queda vacía o usa un placeholder, el CRUD se deshabilita; en `ENVIRONMENT=production` (o al detectar `RENDER=true`) el arranque falla para evitar desplegar sin clave.
 
