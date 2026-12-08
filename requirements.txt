@@ -2,7 +2,7 @@ fastapi==0.162.0
 starlette==1.10.0
 uvicorn[standard]==0.30.0
 python-multipart==0.0.32
-mediapipe==0.10.14
+mediapipe==0.10.21
 # mediapipe arrastra opencv-contrib-python; se fija aquí para evitar dos cv2
 # instalados a la vez (antes convivía con opencv-python-headless).
 opencv-contrib-python==4.11.0.86
@@ -13,3 +13,4 @@ pydantic==2.14.2
 pydantic-settings==2.4.0
 motor==3.7.1
 pymongo==4.19.0
+protobuf==4.25.9
