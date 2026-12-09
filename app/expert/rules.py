@@ -50,13 +50,13 @@ def _proportion(m: FaceMetrics, f: Frame):
     temp = getattr(m, "temporal_est", 138.0) or 138.0
     diff = abs(f.ancho_total_mm - temp)
     rel = diff / max(temp, 1e-6)
-    if rel <= 0.02:
+    if rel <= 0.03:
         pts = 35
-    elif rel <= 0.04:
+    elif rel <= 0.055:
         pts = 28
-    elif rel <= 0.07:
+    elif rel <= 0.085:
         pts = 18
-    elif rel <= 0.10:
+    elif rel <= 0.12:
         pts = 8
     else:
         pts = 0

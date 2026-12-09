@@ -310,9 +310,16 @@ def metrics_from_landmarks(lm, img_w, img_h):
     )
 
     px2mm = 63.0 / ipd_px if ipd_px > 15 else (142.0 / max(W, 1.0))
-
-    temporal_est = round(max(122.0, min(156.0, W * px2mm)), 1)
-    ipd_mm_est = round(max(58.0, min(72.0, 63.0 * (temporal_est / 138.0))), 1)
+    w_ratio = W / max(float(img_w), 1.0)
+    effective_w = W
+    if w_ratio > 0.42:
+        # En selfies gran angular cercanos, las sienes (234/454) se escorzan detrás
+        # de los pómulos respecto al puente nasal; compensamos esa perspectiva.
+        boost = 1.0 + min(0.16, max(0.0, (w_ratio - 0.40) * 0.35))
+        effective_w = max(W, pom) * boost
+    min_temp = 129.0 if w_ratio > 0.42 else 122.0
+    temporal_est = round(max(min_temp, min(154.0, effective_w * px2mm)), 1)
+    ipd_mm_est = round(max(59.0, min(72.0, 63.0 * (temporal_est / 138.0))), 1)
 
     # Puente nasal (cantos internos 133 a 362)
     canthi_px = _dist(P(133), P(362))
@@ -375,13 +382,28 @@ def try_mediapipe_landmarks(img_bgr):
                 base_options=base_options,
                 running_mode=vision.RunningMode.IMAGE,
                 num_faces=1,
-                min_face_detection_confidence=0.5,
+                min_face_detection_confidence=0.3,
+                min_face_presence_confidence=0.3,
             )
             mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
             with vision.FaceLandmarker.create_from_options(options) as landmarker:
                 result = landmarker.detect(mp_image)
-            if result.face_landmarks:
-                return metrics_from_landmarks(result.face_landmarks[0], w, h)
+                if result.face_landmarks:
+                    return metrics_from_landmarks(result.face_landmarks[0], w, h)
+                # Reintento con margen blanco para selfies muy cerrados.
+                pad_y, pad_x = int(h * 0.22), int(w * 0.22)
+                padded = np.full((h + pad_y * 2, w + pad_x * 2, 3), 255, dtype=np.uint8)
+                padded[pad_y : pad_y + h, pad_x : pad_x + w] = rgb
+                res_pad = landmarker.detect(
+                    mp.Image(image_format=mp.ImageFormat.SRGB, data=padded)
+                )
+                if res_pad.face_landmarks:
+                    pw, ph = float(padded.shape[1]), float(padded.shape[0])
+                    remapped = [
+                        ((p.x * pw - pad_x) / w, (p.y * ph - pad_y) / h)
+                        for p in res_pad.face_landmarks[0]
+                    ]
+                    return metrics_from_landmarks(remapped, w, h)
             return None
         except Exception:
             logger.debug("Tasks API no pudo procesar; usando FaceMesh", exc_info=True)
