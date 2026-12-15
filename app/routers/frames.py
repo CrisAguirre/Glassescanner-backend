@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from ..auth import require_admin
 from ..db import get_db
-from ..expert.catalog import FRAMES
+from ..expert.catalog import FRAMES, STOCK_FRAMES
 from ..expert.rules import score_frame
 from ..schemas import Frame, Recommendation, RecommendRequest
 
@@ -33,9 +33,15 @@ def _mem_frames(optica_id: str | None = None):
     return [f for f in FRAMES if not optica_id or f.optica_id == optica_id]
 
 
+def _stock_frames(optica_id: str | None = None):
+    """Stock GPV (R2); se sirve siempre junto al inventario oficial."""
+    return [f for f in STOCK_FRAMES if not optica_id or f.optica_id == optica_id]
+
+
 @router.get("/frames", response_model=list[Frame])
 async def list_frames(optica_id: str | None = None):
-    return await _db_frames(optica_id) or _mem_frames(optica_id)
+    official = await _db_frames(optica_id) or _mem_frames(optica_id)
+    return [*official, *_stock_frames(optica_id)]
 
 
 @router.post(
@@ -95,7 +101,8 @@ async def delete_frame(fid: str):
 
 @router.post("/recommend", response_model=list[Recommendation])
 async def recommend(req: RecommendRequest):
-    pool = await _db_frames(req.optica_id) or _mem_frames(req.optica_id)
+    official = await _db_frames(req.optica_id) or _mem_frames(req.optica_id)
+    pool = [*official, *_stock_frames(req.optica_id)]
     targets = [f for f in pool if not req.frame_ids or f.id in req.frame_ids]
     by_id = {f.id: f for f in targets}
     recs = [score_frame(req.metrics, f) for f in targets]

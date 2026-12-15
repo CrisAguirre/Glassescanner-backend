@@ -42,6 +42,7 @@ class Frame(BaseModel):
         "wayfarer",
         "cat-eye",
         "rimless",
+        "hexagonal",
     ]
     A_mm: float  # ancho lente
     B_mm: float  # alto lente
@@ -66,6 +67,11 @@ class Frame(BaseModel):
     estilo: Literal["casual", "formal", "vintage", "sport"] = "casual"
     talla: Literal["S", "M", "L"] = "M"
     optica_id: str | None = "seed"
+    # Stock GPV (modelos publicados en Cloudflare R2): `modelo` es el slug del
+    # GLB en R2 y `stock` lo distingue del inventario oficial Fxx.
+    stock: bool = False
+    modelo: str | None = None
+    referencia: str | None = None
 
 
 class Recommendation(BaseModel):

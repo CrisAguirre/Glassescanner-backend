@@ -31,6 +31,47 @@ def test_frames_seed():
     assert "tipo_lente" in f0 and "estilo" in f0 and "talla" in f0
 
 
+def test_frames_incluye_stock_gpv():
+    r = c.get("/frames")
+    assert r.status_code == 200
+    frames = r.json()
+    stock = [f for f in frames if f.get("stock")]
+    assert len(stock) == 708
+    ids = {f["id"] for f in frames}
+    assert "dluxo-dl21001" in ids
+    assert all("stock" in f and "modelo" in f and "referencia" in f for f in frames)
+    dluxo = next(f for f in stock if f["id"] == "dluxo-dl21001")
+    assert dluxo["modelo"] == "dluxo-dl21001"
+    assert dluxo["referencia"] == "DL-21001"
+    assert dluxo["forma"] == "cat-eye"
+    assert dluxo["imagen_url"].startswith("https://")
+    formas = {f["forma"] for f in stock}
+    assert "hexagonal" in formas
+    # Las monturas oficiales del seed siguen primero y sin flag de stock.
+    assert frames[0]["id"].startswith("F")
+    assert frames[0]["stock"] is False
+
+
+def test_recommend_incluye_stock():
+    r = c.post(
+        "/recommend",
+        json={
+            "metrics": {"face_detected": True, "temporal_est": 138.0},
+            "frame_ids": ["dluxo-dl21001", "grazie-gr124004"],
+        },
+    )
+    assert r.status_code == 200
+    res = r.json()
+    assert {x["frame_id"] for x in res} == {"dluxo-dl21001", "grazie-gr124004"}
+
+
+def test_recommend_pool_completo_suma_stock():
+    r = c.post("/recommend", json={"metrics": {"face_detected": True}})
+    assert r.status_code == 200
+    res = r.json()
+    assert len(res) == len(c.get("/frames").json())
+
+
 def test_recommend_scores_range():
     r = c.post(
         "/recommend",

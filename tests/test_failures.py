@@ -226,7 +226,11 @@ def test_list_frames_lee_mongo(monkeypatch):
     monkeypatch.setattr(frames_mod, "get_db", lambda: db)
     r = c.get("/frames")
     assert r.status_code == 200
-    assert [f["id"] for f in r.json()] == ["FDB1"]
+    body = r.json()
+    ids = [f["id"] for f in body]
+    assert ids[0] == "FDB1"
+    assert all(f["stock"] is True for f in body[1:])
+    assert len(body) == 1 + len(frames_mod.STOCK_FRAMES)
 
 
 def test_list_frames_mongo_caido_usa_seed(monkeypatch):

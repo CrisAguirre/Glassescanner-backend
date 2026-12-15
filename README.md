@@ -10,7 +10,7 @@ uvicorn app.main:app --reload --port 8000
 ```
 - `GET /health` → estado.
 - `POST /analyze` (multipart `photo: jpg/png/webp ≤5MB`) → métricas + forma de rostro.
-- `GET /frames` → catálogo (seed 64). `POST /recommend` → veredictos.
+- `GET /frames` → catálogo (seed oficial de 64 + 708 monturas del stock GPV en `app/data/stock_frames.json`; los modelos 3D del stock se sirven desde Cloudflare R2 y se identifican con `stock: true` y `modelo`). `POST /recommend` → veredictos (incluye el stock). Regenerar `stock_frames.json` con `../stock_publish/build_backend_stock.cjs`.
 - `POST /auth/login` → token opaco para `admin`; `GET /auth/me` y
   `POST /auth/logout`. El usuario se guarda hasheado (PBKDF2-SHA256) en Mongo
   y la sesión dura 12 h.
