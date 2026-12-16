@@ -16,12 +16,12 @@ from ..schemas import FaceMetrics, Frame, Recommendation
 
 # Formas que favorecen a cada rostro (contraste recomendado).
 CONTRASTE = {
-    "redondo": {"rectangular", "cuadrado", "wayfarer"},
+    "redondo": {"rectangular", "cuadrado", "wayfarer", "hexagonal"},
     "cuadrado": {"redondo", "oval", "aviador", "cat-eye"},
     "corazon": {"oval", "rimless", "redondo", "aviador"},
     "diamante": {"oval", "cat-eye", "rimless", "redondo"},
-    "oblongo": {"cuadrado", "wayfarer", "redondo", "aviador"},
-    "triangular": {"cat-eye", "aviador", "rectangular", "wayfarer"},
+    "oblongo": {"cuadrado", "wayfarer", "redondo", "aviador", "hexagonal"},
+    "triangular": {"cat-eye", "aviador", "rectangular", "wayfarer", "hexagonal"},
     "oval": {
         "rectangular",
         "cuadrado",
@@ -31,13 +31,14 @@ CONTRASTE = {
         "wayfarer",
         "cat-eye",
         "rimless",
+        "hexagonal",
     },
 }
 
 # Formas que repiten la geometría del rostro y conviene evitar por estética.
 EVITAR = {
     "redondo": {"redondo"},
-    "cuadrado": {"cuadrado", "rectangular"},
+    "cuadrado": {"cuadrado", "rectangular", "hexagonal"},
     "corazon": {"cat-eye"},
     "diamante": {"cuadrado", "rectangular"},
     "oblongo": {"rectangular"},

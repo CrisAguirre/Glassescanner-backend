@@ -291,3 +291,25 @@ def test_feedback_stats():
     assert "fit_n=" in s["sugerencia"] and "shape_n=" in s["sugerencia"]
     assert s["helpful_dist"]["5"] >= 1
     assert s["by_face_shape"]["oval"]["n"] >= 1
+
+
+def test_hexagonal_contrast_scoring():
+    from app.expert.rules import score_frame
+    from app.schemas import FaceMetrics, Frame
+
+    hex_frame = Frame(
+        id="diamond-dm019",
+        nombre="Diamond DM019",
+        forma="hexagonal",
+        A_mm=50,
+        B_mm=41,
+        D_mm=19,
+        ancho_total_mm=138,
+        material="metal",
+        stock=True,
+        modelo="diamond-dm019",
+    )
+    rec_round = score_frame(FaceMetrics(face_shape="redondo", temporal_est=138), hex_frame)
+    rec_square = score_frame(FaceMetrics(face_shape="cuadrado", temporal_est=138), hex_frame)
+    assert rec_round.score > rec_square.score
+    assert any("contraste recomendado" in r for r in rec_round.reasons)
