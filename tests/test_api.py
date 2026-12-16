@@ -32,13 +32,16 @@ def test_frames_seed():
 
 
 def test_frames_incluye_stock_gpv():
+    from app.expert.catalog import STOCK_FRAMES
+
     r = c.get("/frames")
     assert r.status_code == 200
     frames = r.json()
     stock = [f for f in frames if f.get("stock")]
-    assert len(stock) == 708
+    assert len(stock) == len(STOCK_FRAMES) and len(stock) >= 879
     ids = {f["id"] for f in frames}
     assert "dluxo-dl21001" in ids
+    assert "nascar-rb7080" in ids
     assert all("stock" in f and "modelo" in f and "referencia" in f for f in frames)
     dluxo = next(f for f in stock if f["id"] == "dluxo-dl21001")
     assert dluxo["modelo"] == "dluxo-dl21001"
