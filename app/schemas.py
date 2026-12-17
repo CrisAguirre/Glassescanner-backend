@@ -72,6 +72,7 @@ class Frame(BaseModel):
     stock: bool = False
     modelo: str | None = None
     referencia: str | None = None
+    arch: str | None = None
 
 
 class Recommendation(BaseModel):

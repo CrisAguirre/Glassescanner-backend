@@ -86,12 +86,23 @@ def _proportion(m: FaceMetrics, f: Frame):
 
 
 def _contrast(m: FaceMetrics, f: Frame):
+    is_rimless = f.forma == "rimless" or f.arch == "rimless"
     if f.forma in CONTRASTE.get(m.face_shape, set()):
         return 25, f"Rostro {m.face_shape} + marco {f.forma}: contraste recomendado."
-    if f.forma in EVITAR.get(m.face_shape, set()):
+    if is_rimless and "rimless" in CONTRASTE.get(m.face_shape, set()):
+        return (
+            25,
+            f"Rostro {m.face_shape} + marco al aire ({f.forma}): contraste recomendado.",
+        )
+    if f.forma in EVITAR.get(m.face_shape, set()) and not is_rimless:
         return (
             0,
             f"Rostro {m.face_shape} + marco {f.forma}: repite la geometría; buscar contraste.",
+        )
+    if is_rimless:
+        return (
+            12,
+            f"Rostro {m.face_shape} + marco al aire ({f.forma}): combinación neutra.",
         )
     return 12, f"Rostro {m.face_shape} + marco {f.forma}: combinación neutra."
 

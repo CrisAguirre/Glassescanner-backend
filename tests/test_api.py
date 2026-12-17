@@ -316,3 +316,39 @@ def test_hexagonal_contrast_scoring():
     rec_square = score_frame(FaceMetrics(face_shape="cuadrado", temporal_est=138), hex_frame)
     assert rec_round.score > rec_square.score
     assert any("contraste recomendado" in r for r in rec_round.reasons)
+
+
+def test_rimless_arch_contrast_scoring():
+    from app.expert.catalog import STOCK_FRAMES
+    from app.expert.rules import score_frame
+    from app.schemas import FaceMetrics, Frame
+
+    rimless_cat = Frame(
+        id="dyd-retro-91712",
+        nombre="DYD Retro 91712",
+        forma="cat-eye",
+        arch="rimless",
+        A_mm=53,
+        B_mm=43,
+        D_mm=17,
+        ancho_total_mm=137,
+        material="metal",
+        stock=True,
+        modelo="dyd-retro-91712",
+    )
+    m_heart = FaceMetrics(
+        face_shape="corazon", temporal_est=138, ipd_mm_est=63, nose_bridge_mm_est=18
+    )
+    rec = score_frame(m_heart, rimless_cat)
+    assert rec.verdict == "compatible"
+    assert rec.score >= 80
+    assert any("marco al aire" in r and "contraste recomendado" in r for r in rec.reasons)
+
+    # Todas las monturas del stock cumplen el piso óptico patilla-patilla (2*A + D + 14)
+    # y conservan la arquitectura rimless en los modelos al aire.
+    assert len(STOCK_FRAMES) >= 1328
+    assert all(
+        f.ancho_total_mm >= round(2 * f.A_mm + f.D_mm + 14.0, 1) - 0.05
+        for f in STOCK_FRAMES
+    )
+    assert sum(1 for f in STOCK_FRAMES if f.arch == "rimless") >= 38
