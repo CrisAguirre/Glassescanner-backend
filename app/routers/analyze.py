@@ -18,6 +18,9 @@ logger = logging.getLogger(__name__)
 
 # Evita bombas de descompresión antes de convertir la imagen a numpy.
 MAX_IMAGE_PIXELS = 25_000_000
+# Lado máximo enviado a MediaPipe/OpenCV: mantiene precisión idéntica y evita
+# picos de ~100 MB de RAM en fotos de móvil de 12+ MP en Render (512 MB).
+MAX_ANALYZE_DIM = 1280
 Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
 
 
@@ -69,6 +72,9 @@ def analyze(photo: UploadFile = File(...)):
             upright = ImageOps.exif_transpose(src)
             if upright is None:
                 raise HTTPException(400, "No se pudo orientar la imagen")
+            if max(upright.width, upright.height) > MAX_ANALYZE_DIM:
+                resampling = getattr(Image, "Resampling", Image).LANCZOS
+                upright.thumbnail((MAX_ANALYZE_DIM, MAX_ANALYZE_DIM), resampling)
             rgb = upright.convert("RGB")
             img = np.array(rgb)[:, :, ::-1].copy()  # RGB->BGR sin cv2
     except HTTPException:
@@ -90,8 +96,14 @@ def analyze(photo: UploadFile = File(...)):
 
             buf = np.frombuffer(data, dtype=np.uint8).copy()
             img = cv2.imdecode(buf, cv2.IMREAD_COLOR)
+            if img is not None and max(img.shape[:2]) > MAX_ANALYZE_DIM:
+                scale = MAX_ANALYZE_DIM / float(max(img.shape[:2]))
+                new_w = max(1, int(round(img.shape[1] * scale)))
+                new_h = max(1, int(round(img.shape[0] * scale)))
+                img = cv2.resize(img, (new_w, new_h), interpolation=cv2.INTER_AREA)
         except Exception:
             img = None
+    del data
     if img is None:
         raise HTTPException(400, "No se pudo decodificar la imagen")
     h, w = img.shape[:2]

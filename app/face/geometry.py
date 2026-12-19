@@ -11,8 +11,50 @@ frente 10, sienes 234/454, pómulos 93/323.
 import logging
 import math
 import os
+import threading
 
 logger = logging.getLogger(__name__)
+
+# Singleton thread-safe para MediaPipe FaceLandmarker: evita recrear el delegado
+# XNNPACK en cada petición y serializa la inferencia para prevenir picos de RAM
+# en contenedores de 512 MB (Render Free/Starter).
+_LANDMARKER = None
+_LANDMARKER_PATH = ""
+_LANDMARKER_LOCK = threading.Lock()
+
+
+def _get_landmarker(task_model: str):
+    global _LANDMARKER, _LANDMARKER_PATH
+    if _LANDMARKER is not None and task_model == _LANDMARKER_PATH:
+        return _LANDMARKER
+    from mediapipe.tasks import python as mp_python
+    from mediapipe.tasks.python import vision
+
+    base_options = mp_python.BaseOptions(model_asset_path=task_model)
+    options = vision.FaceLandmarkerOptions(
+        base_options=base_options,
+        running_mode=vision.RunningMode.IMAGE,
+        num_faces=1,
+        min_face_detection_confidence=0.3,
+        min_face_presence_confidence=0.3,
+    )
+    _LANDMARKER = vision.FaceLandmarker.create_from_options(options)
+    _LANDMARKER_PATH = task_model
+    return _LANDMARKER
+
+
+def close_landmarker() -> None:
+    """Libera la instancia en memoria de FaceLandmarker al apagar la API."""
+    global _LANDMARKER, _LANDMARKER_PATH
+    with _LANDMARKER_LOCK:
+        if _LANDMARKER is not None:
+            try:
+                _LANDMARKER.close()
+            except Exception:
+                logger.debug("Error cerrando FaceLandmarker", exc_info=True)
+            finally:
+                _LANDMARKER = None
+                _LANDMARKER_PATH = ""
 
 # ── ML classifier (OPT-IN, desactivado por defecto) ──
 # El modelo `face_classifier.joblib` se entrenó con 26 casos proxy (no
@@ -374,19 +416,9 @@ def try_mediapipe_landmarks(img_bgr):
     )
     if os.path.exists(task_model):
         try:
-            from mediapipe.tasks import python as mp_python
-            from mediapipe.tasks.python import vision
-
-            base_options = mp_python.BaseOptions(model_asset_path=task_model)
-            options = vision.FaceLandmarkerOptions(
-                base_options=base_options,
-                running_mode=vision.RunningMode.IMAGE,
-                num_faces=1,
-                min_face_detection_confidence=0.3,
-                min_face_presence_confidence=0.3,
-            )
             mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
-            with vision.FaceLandmarker.create_from_options(options) as landmarker:
+            with _LANDMARKER_LOCK:
+                landmarker = _get_landmarker(task_model)
                 result = landmarker.detect(mp_image)
                 if result.face_landmarks:
                     return metrics_from_landmarks(result.face_landmarks[0], w, h)
@@ -406,6 +438,7 @@ def try_mediapipe_landmarks(img_bgr):
                     return metrics_from_landmarks(remapped, w, h)
             return None
         except Exception:
+            close_landmarker()
             logger.debug("Tasks API no pudo procesar; usando FaceMesh", exc_info=True)
 
     # 2. MediaPipe Solutions FaceMesh

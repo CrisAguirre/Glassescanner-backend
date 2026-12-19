@@ -342,3 +342,31 @@ def test_feedback_sugerencias(monkeypatch):
     assert "faltan" in stats["sugerencia"]
     assert "revisar el lenguaje" in stats["sugerencia"]
     feedback_mod.MEM.clear()
+
+
+# --- resiliencia de arranque, memoria y monitoreo -------------------------
+
+
+def test_health_acepta_get_y_head():
+    r_get = c.get("/health")
+    assert r_get.status_code == 200
+    assert r_get.json()["status"] == "ok"
+    r_head = c.head("/health")
+    assert r_head.status_code == 200
+
+
+def test_analyze_reescala_imagen_grande(monkeypatch):
+    seen_shapes = []
+
+    def _capture(img):
+        seen_shapes.append(img.shape[:2])
+        return dict(METRICS)
+
+    monkeypatch.setattr(analyze_mod, "try_mediapipe_landmarks", _capture)
+    r = post_photo(jpg_bytes(width=2000, height=1500))
+    assert r.status_code == 200
+    assert seen_shapes
+    h, w = seen_shapes[0]
+    assert max(h, w) <= analyze_mod.MAX_ANALYZE_DIM
+    assert abs((w / h) - (2000 / 1500)) < 0.02
+

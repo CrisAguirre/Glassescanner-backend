@@ -9,6 +9,8 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from .config import WEAK_ADMIN_KEYS, settings
+from .db import close_client
+from .face.geometry import close_landmarker
 from .routers import analyze, auth, feedback, frames
 
 logger = logging.getLogger("glassescanner")
@@ -90,7 +92,11 @@ async def lifespan(_app: FastAPI):
         await auth.ensure_admin_user()
     except Exception:
         logger.warning("No se pudo preparar el usuario admin", exc_info=True)
-    yield
+    try:
+        yield
+    finally:
+        close_landmarker()
+        close_client()
 
 
 app = FastAPI(title="Glassescanner API", version="0.2.1", lifespan=lifespan)
@@ -109,7 +115,7 @@ app.add_middleware(
 )
 
 
-@app.get("/health")
+@app.api_route("/health", methods=["GET", "HEAD"])
 def health():
     return {"status": "ok", "version": "0.2.1", "db": bool(settings.MONGODB_URI)}
 
